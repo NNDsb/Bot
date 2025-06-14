@@ -14,6 +14,71 @@ app.listen(3000, () => console.log("✅ Web server is running."));
 const client = new Client({
   intents: [Intents.FLAGS.GUILDS, Intents.FLAGS.GUILD_MESSAGES],
 });
+const fetch = require('node-fetch');
+const { Client, Intents } = require('discord.js');
+const client = new Client({
+  intents: [Intents.FLAGS.GUILDS, Intents.FLAGS.GUILD_MESSAGES]
+});
+
+const SERVER_LIST_URL = 'https://officialtroller.github.io/serverlistv3/public/index.html';
+const TARGET_CHANNEL_NAME = 'survival-games';
+
+let knownServerIds = new Set();
+
+async function checkForEuropeSurvivalGames() {
+  try {
+    const res = await fetch(SERVER_LIST_URL);
+    const html = await res.text();
+
+    // The page is a full HTML document, but the server list data is inside a <script> tag as JSON.
+    // We'll extract the JSON data using a regex.
+    const jsonMatch = html.match(/window\.data\s*=\s*(\{.*?\});/s);
+    if (!jsonMatch) {
+      console.log('Could not find server list JSON data.');
+      return;
+    }
+
+    const data = JSON.parse(jsonMatch[1]);
+    const servers = data.servers || [];
+
+    // Filter for Europe region and Survival mode
+    const newServers = servers.filter(s => {
+      return s.region === 'Europe' && s.mode === 'Survival' && !knownServerIds.has(s.id);
+    });
+
+    if (newServers.length === 0) return;
+
+    const guilds = client.guilds.cache;
+
+    guilds.forEach(async guild => {
+      const channel = guild.channels.cache.find(ch => ch.name === TARGET_CHANNEL_NAME && ch.isText());
+
+      if (!channel) {
+        console.log(`Channel ${TARGET_CHANNEL_NAME} not found in guild ${guild.name}`);
+        return;
+      }
+
+      for (const server of newServers) {
+        knownServerIds.add(server.id);
+
+        // Customize this message with the info you want
+        const msg = `🎮 New Europe Survival game found!\n**Server:** ${server.name}\n**Players:** ${server.players}/${server.maxPlayers}\n**IP:** ${server.ip}\n**Port:** ${server.port}`;
+
+        channel.send(msg).catch(console.error);
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching or processing server list:', error);
+  }
+}
+
+client.once('ready', () => {
+  console.log(`Logged in as ${client.user.tag}!`);
+
+  // Run check immediately, then every 60 seconds
+  checkForEuropeSurvivalGames();
+  setInterval(checkForEuropeSurvivalGames, 60000);
+});
 
 const waitlist = []; // {id, username}
 const activeMatches = new Map(); // userId -> opponentId
