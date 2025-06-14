@@ -23,9 +23,30 @@ const client = new Client({
   ],
 });
 
-const waitlist = []; // { id, region, username }
+const waitlist = []; // { id, username }
 const activeMatches = new Map(); // key: userId, value: opponentId
 const matchChannels = new Map(); // key: userId, value: channelId
+
+// Elo ratings in memory (userId => rating)
+const eloRatings = new Map();
+
+const K = 32; // Elo K-factor
+
+function getElo(userId) {
+  if (!eloRatings.has(userId)) eloRatings.set(userId, 1000);
+  return eloRatings.get(userId);
+}
+
+function setElo(userId, rating) {
+  eloRatings.set(userId, rating);
+}
+
+function calculateElo(winnerRating, loserRating) {
+  const expectedWin = 1 / (1 + 10 ** ((loserRating - winnerRating) / 400));
+  const newWinnerRating = winnerRating + K * (1 - expectedWin);
+  const newLoserRating = loserRating + K * (0 - (1 - expectedWin));
+  return [Math.round(newWinnerRating), Math.round(newLoserRating)];
+}
 
 client.on("messageCreate", async (message) => {
   if (message.author.bot) return;
@@ -38,7 +59,7 @@ client.on("messageCreate", async (message) => {
       message.channel.send("📭 The waitlist is currently empty.");
     } else {
       const names = waitlist.map(
-        (u, i) => `#${i + 1} <@${u.id}> — ${u.username} (${u.region})`,
+        (u, i) => `#${i + 1} <@${u.id}> — ${u.username} (Elo: ${getElo(u.id)})`
       );
       message.channel.send(`📋 Current waitlist:\n${names.join("\n")}`);
     }
@@ -52,7 +73,7 @@ client.on("messageCreate", async (message) => {
     const opponent = activeMatches.get(userId);
     if (!opponent || (opponent !== mention.id && userId !== mention.id)) {
       return message.channel.send(
-        "❌ You're not currently in a match with that user.",
+        "❌ You're not currently in a match with that user."
       );
     }
 
@@ -61,19 +82,30 @@ client.on("messageCreate", async (message) => {
 
     const loser = userId === mention.id ? opponent : userId;
 
+    // Calculate new Elo ratings
+    const winnerElo = getElo(mention.id);
+    const loserElo = getElo(loser);
+    const [newWinnerElo, newLoserElo] = calculateElo(winnerElo, loserElo);
+
+    setElo(mention.id, newWinnerElo);
+    setElo(loser, newLoserElo);
+
     activeMatches.delete(userId);
     activeMatches.delete(opponent);
     matchChannels.delete(userId);
     matchChannels.delete(opponent);
 
     const resultsChannel = message.guild.channels.cache.find(
-      (ch) => ch.name === "results",
+      (ch) => ch.name === "match-results"
     );
     if (resultsChannel) {
       resultsChannel.send(
-        `🏆 **Match Result:** ${mention} won against <@${loser}>`,
+        `🏆 **Match Result:** ${mention} won against <@${loser}>\n` +
+        `**New Elo:** ${mention} - ${newWinnerElo}, <@${loser}> - ${newLoserElo}`
       );
-      message.channel.send("✅ Result recorded in #results.");
+      message.channel.send("✅ Result recorded in #match-results.");
+    } else {
+      message.channel.send("⚠️ Couldn't find the #match-results channel.");
     }
 
     if (matchChannel && matchChannel.deletable) {
@@ -83,11 +115,17 @@ client.on("messageCreate", async (message) => {
 
   // Ticket prompt
   if (content === "!ticket") {
+    const existing = waitlist.find((u) => u.id === userId);
+    if (existing)
+      return message.channel.send(
+        "📝 You are already in the waitlist. Finish or wait for your match."
+      );
+
     const row = new MessageActionRow().addComponents(
       new MessageButton()
         .setCustomId("enter_waitlist")
         .setLabel("Join Waitlist")
-        .setStyle("PRIMARY"),
+        .setStyle("PRIMARY")
     );
 
     await message.channel.send({
@@ -126,11 +164,11 @@ client.on("interactionCreate", async (interaction) => {
         { id: guild.roles.everyone.id, deny: ["VIEW_CHANNEL"] },
         { id: userId, allow: ["VIEW_CHANNEL", "SEND_MESSAGES"] },
       ],
-    },
+    }
   );
 
   infoChannel.send(
-    `<@${userId}> Welcome! Please type your **region** (e.g. NA, EU)`,
+    `<@${userId}> Welcome! Please type your **in-game username**:`
   );
 
   const filter = (m) => m.author.id === userId;
@@ -141,12 +179,11 @@ client.on("interactionCreate", async (interaction) => {
   collector.on("collect", async (msg) => {
     collectedData.push(msg.content);
     if (collectedData.length === 1) {
-      msg.channel.send("Now type your **in-game username**:");
-    }
-    if (collectedData.length === 2) {
-      const [region, username] = collectedData;
-      waitlist.push({ id: userId, region, username });
-      msg.channel.send("✅ Added to the waitlist. We'll match you soon!");
+      const username = collectedData[0].trim();
+      waitlist.push({ id: userId, username });
+      msg.channel.send(
+        `✅ Added to the waitlist with username: **${username}**. We'll match you soon!`
+      );
       collector.stop();
 
       // Delete info channel after a short delay
@@ -169,21 +206,21 @@ client.on("interactionCreate", async (interaction) => {
               { id: player1.id, allow: ["VIEW_CHANNEL", "SEND_MESSAGES"] },
               { id: player2.id, allow: ["VIEW_CHANNEL", "SEND_MESSAGES"] },
             ],
-          },
+          }
         );
 
         matchChannels.set(player1.id, matchChannel.id);
         matchChannels.set(player2.id, matchChannel.id);
 
         matchChannel.send(
-          `🎮 <@${player1.id}> vs <@${player2.id}> — Good luck!\nUse \`!report @winner\` to report the winner.`,
+          `🎮 <@${player1.id}> vs <@${player2.id}> — Good luck!\nUse \`!report @winner\` to report the winner.`
         );
       }
     }
   });
 
   collector.on("end", (collected) => {
-    if (collectedData.length < 2) {
+    if (collectedData.length < 1) {
       infoChannel
         .send("⏰ You didn’t finish in time. Please try again.")
         .then(() => {
