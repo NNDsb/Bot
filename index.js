@@ -15,22 +15,22 @@ const client = new Client({
   intents: [Intents.FLAGS.GUILDS, Intents.FLAGS.GUILD_MESSAGES],
 });
 
-const waitlist = []; // array of { id, username }
-const activeMatches = new Map(); // key: userId, value: opponentId
-const matchChannels = new Map(); // key: userId, value: channelId
-const eloScores = new Map(); // key: userId, value: elo number, default 1000
+const waitlist = []; // {id, username}
+const activeMatches = new Map(); // userId -> opponentId
+const matchChannels = new Map(); // userId -> channelId
+const eloScores = new Map(); // userId -> elo, default 1000
 
 client.once("ready", async () => {
   console.log(`Logged in as ${client.user.tag}`);
 
-  // Register slash commands globally or per guild (example guild registration)
+  // Register slash commands for the first guild the bot is in
   const guild = client.guilds.cache.first();
   if (!guild) return console.log("⚠️ Bot is not in any guilds!");
 
   await guild.commands.set([
     {
       name: "ticket",
-      description: "Create a matchmaking ticket",
+      description: "Post a matchmaking ticket message with join button",
     },
     {
       name: "elo",
@@ -48,6 +48,18 @@ client.once("ready", async () => {
         },
       ],
     },
+    {
+      name: "report",
+      description: "Report the winner of your match",
+      options: [
+        {
+          name: "winner",
+          type: "USER",
+          description: "Mention the user who won",
+          required: true,
+        },
+      ],
+    },
   ]);
   console.log("✅ Slash commands registered");
 });
@@ -57,13 +69,8 @@ client.on("interactionCreate", async (interaction) => {
     const { commandName, options, user, guild, channel } = interaction;
 
     if (commandName === "ticket") {
-      // Prevent multiple tickets from the same user
-      if (waitlist.some((u) => u.id === user.id)) {
-        return interaction.reply({
-          content: "📝 You're already on the waitlist!",
-          ephemeral: true,
-        });
-      }
+      // Only allow posting one ticket message per channel (optional)
+      // Or just post a new message every time the command runs
 
       const row = new MessageActionRow().addComponents(
         new MessageButton()
@@ -73,13 +80,14 @@ client.on("interactionCreate", async (interaction) => {
       );
 
       await interaction.reply({
-        content: "🎟️ Click the button below to join the matchmaking waitlist!",
+        content:
+          "🎟️ Click the button below to join the matchmaking waitlist!",
         components: [row],
-        ephemeral: true,
+        ephemeral: false, // visible to everyone in the channel
       });
     }
 
-    if (commandName === "elo") {
+    else if (commandName === "elo") {
       const elo = eloScores.get(user.id) || 1000;
       await interaction.reply({
         content: `🎯 Your current ELO is **${elo}**.`,
@@ -87,7 +95,7 @@ client.on("interactionCreate", async (interaction) => {
       });
     }
 
-    if (commandName === "purge") {
+    else if (commandName === "purge") {
       if (!channel.permissionsFor(user).has(Permissions.FLAGS.MANAGE_MESSAGES)) {
         return interaction.reply({
           content: "❌ You do not have permission to manage messages.",
@@ -114,9 +122,83 @@ client.on("interactionCreate", async (interaction) => {
         });
       }
     }
+
+    else if (commandName === "report") {
+      // The winner mentioned
+      const winner = options.getUser("winner");
+      const reporterId = user.id;
+      const opponentId = activeMatches.get(reporterId);
+      if (!opponentId) {
+        return interaction.reply({
+          content: "❌ You are not currently in a match.",
+          ephemeral: true,
+        });
+      }
+      if (winner.id !== reporterId && winner.id !== opponentId) {
+        return interaction.reply({
+          content: "❌ The mentioned user is not part of your match.",
+          ephemeral: true,
+        });
+      }
+
+      // Make sure the command is used in the match channel for this match
+      const matchChannelId = matchChannels.get(reporterId);
+      if (channel.id !== matchChannelId) {
+        return interaction.reply({
+          content: "❌ You can only report match results in your match channel.",
+          ephemeral: true,
+        });
+      }
+
+      // Remove match info
+      activeMatches.delete(reporterId);
+      activeMatches.delete(opponentId);
+      matchChannels.delete(reporterId);
+      matchChannels.delete(opponentId);
+
+      // Delete the match channel after a delay
+      if (channel.deletable) {
+        setTimeout(() => channel.delete().catch(() => {}), 2000);
+      }
+
+      const winnerId = winner.id;
+      const loserId = winnerId === reporterId ? opponentId : reporterId;
+
+      const winnerElo = eloScores.get(winnerId) || 1000;
+      const loserElo = eloScores.get(loserId) || 1000;
+
+      const k = 30;
+      const expectedWinner = 1 / (1 + 10 ** ((loserElo - winnerElo) / 400));
+      const expectedLoser = 1 / (1 + 10 ** ((winnerElo - loserElo) / 400));
+
+      const newWinnerElo = Math.round(winnerElo + k * (1 - expectedWinner));
+      const newLoserElo = Math.round(loserElo + k * (0 - expectedLoser));
+
+      eloScores.set(winnerId, newWinnerElo);
+      eloScores.set(loserId, newLoserElo);
+
+      // Post result in #match-results channel
+      const resultsChannel = guild.channels.cache.find(
+        (ch) => ch.name === "match-results",
+      );
+
+      if (resultsChannel) {
+        resultsChannel.send(
+          `🏆 <@${winnerId}> won against <@${loserId}>!\n` +
+            `🎯 New ELO ratings:\n` +
+            `<@${winnerId}>: **${newWinnerElo}**\n` +
+            `<@${loserId}>: **${newLoserElo}**`,
+        );
+      }
+
+      await interaction.reply({
+        content: "✅ Match result recorded and channel will be deleted shortly.",
+        ephemeral: true,
+      });
+    }
   }
 
-  if (interaction.isButton() && interaction.customId === "join_waitlist") {
+  else if (interaction.isButton() && interaction.customId === "join_waitlist") {
     const userId = interaction.user.id;
 
     if (waitlist.some((u) => u.id === userId)) {
@@ -168,85 +250,10 @@ client.on("interactionCreate", async (interaction) => {
       matchChannels.set(player2.id, matchChannel.id);
 
       matchChannel.send(
-        `🎮 <@${player1.id}> vs <@${player2.id}> — Good luck!\nUse \`/report @winner\` command in this channel to report the match winner.`,
+        `🎮 <@${player1.id}> vs <@${player2.id}> — Good luck!\nUse \`/report @winner\` command in this channel to report the winner.`,
       );
     }
   }
-});
-
-// Match result reporting command (not slash to keep it simple)
-client.on("messageCreate", async (message) => {
-  if (
-    !message.guild ||
-    message.author.bot ||
-    !message.content.toLowerCase().startsWith("/report")
-  )
-    return;
-
-  const args = message.content.split(" ");
-  if (args.length < 2) {
-    return message.channel.send(
-      "❗ Usage: `/report @winner` (mention the user who won)",
-    );
-  }
-
-  const mention = message.mentions.users.first();
-  if (!mention) {
-    return message.channel.send(
-      "❗ Please mention the user who won. Example: `/report @winner`",
-    );
-  }
-
-  const userId = message.author.id;
-  const opponentId = activeMatches.get(userId);
-  if (!opponentId || (opponentId !== mention.id && userId !== mention.id)) {
-    return message.channel.send("❌ You're not currently in a match with that user.");
-  }
-
-  // Remove from activeMatches and waitlist
-  activeMatches.delete(userId);
-  activeMatches.delete(opponentId);
-  matchChannels.delete(userId);
-  matchChannels.delete(opponentId);
-
-  // Delete the match channel after a delay
-  if (message.channel.deletable) {
-    setTimeout(() => message.channel.delete().catch(() => {}), 2000);
-  }
-
-  // ELO adjustment
-  const winnerId = mention.id;
-  const loserId = winnerId === userId ? opponentId : userId;
-
-  const winnerElo = eloScores.get(winnerId) || 1000;
-  const loserElo = eloScores.get(loserId) || 1000;
-
-  // Simple ELO formula
-  const k = 30;
-  const expectedWinner = 1 / (1 + 10 ** ((loserElo - winnerElo) / 400));
-  const expectedLoser = 1 / (1 + 10 ** ((winnerElo - loserElo) / 400));
-
-  const newWinnerElo = Math.round(winnerElo + k * (1 - expectedWinner));
-  const newLoserElo = Math.round(loserElo + k * (0 - expectedLoser));
-
-  eloScores.set(winnerId, newWinnerElo);
-  eloScores.set(loserId, newLoserElo);
-
-  // Post result in #match-results
-  const resultsChannel = message.guild.channels.cache.find(
-    (ch) => ch.name === "match-results",
-  );
-
-  if (resultsChannel) {
-    resultsChannel.send(
-      `🏆 <@${winnerId}> won against <@${loserId}>!\n` +
-        `🎯 New ELO:\n` +
-        `<@${winnerId}>: **${newWinnerElo}**\n` +
-        `<@${loserId}>: **${newLoserElo}**`,
-    );
-  }
-
-  message.channel.send("✅ Match result recorded and channel deleted.");
 });
 
 client.login(process.env["token"]);
