@@ -306,5 +306,8 @@ client.on("interactionCreate", async (interaction) => {
     }
   }
 });
+const res = await fetch(SERVER_LIST_URL);
+const html = await res.text();
+console.log(html.slice(0, 2000)); // print first 2000 chars
 
 client.login(process.env["token"]);
