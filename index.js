@@ -1,11 +1,14 @@
-const {
-  Client,
-  Intents,
-  MessageActionRow,
-  MessageButton,
-  Permissions
+const { 
+  Client, 
+  Intents, 
+  MessageActionRow, 
+  MessageButton, 
+  Permissions 
 } = require("discord.js");
 const express = require("express");
+const fs = require("fs");
+
+const ELO_FILE = "./elo.json";
 
 const app = express();
 app.get("/", (req, res) => res.send("Bot is running!"));
@@ -18,10 +21,28 @@ const client = new Client({
 const waitlist = []; // {id, username}
 const activeMatches = new Map(); // userId -> opponentId
 const matchChannels = new Map(); // userId -> channelId
-const eloScores = new Map(); // userId -> elo, default 1000
+let eloScores = new Map(); // userId -> elo, default 1000
+
+function loadElo() {
+  if (fs.existsSync(ELO_FILE)) {
+    const data = JSON.parse(fs.readFileSync(ELO_FILE, "utf8"));
+    eloScores = new Map(Object.entries(data));
+    for (const [key, val] of eloScores) {
+      eloScores.set(key, Number(val));
+    }
+    console.log("📂 ELO scores loaded from file.");
+  }
+}
+
+function saveElo() {
+  const obj = Object.fromEntries(eloScores);
+  fs.writeFileSync(ELO_FILE, JSON.stringify(obj, null, 2), "utf8");
+}
 
 client.once("ready", async () => {
   console.log(`Logged in as ${client.user.tag}`);
+
+  loadElo();
 
   const guild = client.guilds.cache.first();
   if (!guild) return console.log("⚠️ Bot is not in any guilds!");
@@ -29,7 +50,7 @@ client.once("ready", async () => {
   await guild.commands.set([
     {
       name: "ticket",
-      description: "Post a matchmaking ticket message with join button",
+      description: "Post a matchmaking ticket message with join/leave buttons",
     },
     {
       name: "elo",
@@ -72,11 +93,15 @@ client.on("interactionCreate", async (interaction) => {
         new MessageButton()
           .setCustomId("join_waitlist")
           .setLabel("Join Waitlist")
-          .setStyle("PRIMARY")
+          .setStyle("PRIMARY"),
+        new MessageButton()
+          .setCustomId("leave_waitlist")
+          .setLabel("Leave Waitlist")
+          .setStyle("DANGER")
       );
 
       await interaction.reply({
-        content: "🎟️ Click the button below to join the matchmaking waitlist!",
+        content: "🎟️ Use the buttons below to join or leave the matchmaking waitlist!",
         components: [row],
         ephemeral: false,
       });
@@ -167,110 +192,97 @@ client.on("interactionCreate", async (interaction) => {
 
       eloScores.set(winnerId, newWinnerElo);
       eloScores.set(loserId, newLoserElo);
+      saveElo();
 
-      const resultsChannel = guild.channels.cache.find((ch) => ch.name === "match-results");
+      const resultsChannel = guild.channels.cache.find(
+        (ch) => ch.name === "match-results",
+      );
 
       if (resultsChannel) {
         resultsChannel.send(
           `🏆 <@${winnerId}> won against <@${loserId}>!\n` +
-          `🎯 New ELO ratings:\n` +
-          `<@${winnerId}>: **${newWinnerElo}**\n` +
-          `<@${loserId}>: **${newLoserElo}**`
+            `🎯 New ELO ratings:\n` +
+            `<@${winnerId}>: **${newWinnerElo}**\n` +
+            `<@${loserId}>: **${newLoserElo}**`,
         );
       }
 
-      const assignRankRole = async (member, elo) => {
-        const ranks = [
-          { min: 1501, name: "Duel Rank S+" },
-          { min: 1401, name: "Duel Rank S" },
-          { min: 1301, name: "Duel Rank A" },
-          { min: 1201, name: "Duel Rank B" },
-          { min: 1101, name: "Duel Rank C" },
-          { min: 1001, name: "Duel Rank D" },
-          { min: 0, name: "Duel Rank F" },
-        ];
-
-        const rank = ranks.find(r => elo >= r.min);
-        if (!rank) return;
-
-        const role = guild.roles.cache.find(r => r.name === rank.name);
-        if (!role) return;
-
-        const duelRankRoles = ranks.map(r => r.name);
-        const rolesToRemove = member.roles.cache.filter(r => duelRankRoles.includes(r.name));
-        for (const r of rolesToRemove.values()) {
-          await member.roles.remove(r).catch(() => {});
-        }
-
-        if (!member.roles.cache.has(role.id)) {
-          await member.roles.add(role).catch(() => {});
-        }
-      };
-
-      const winnerMember = await guild.members.fetch(winnerId);
-      const loserMember = await guild.members.fetch(loserId);
-
-      await assignRankRole(winnerMember, newWinnerElo);
-      await assignRankRole(loserMember, newLoserElo);
-
       await interaction.reply({
-        content: "✅ Match result recorded, roles updated, and channel will be deleted shortly.",
+        content: "✅ Match result recorded and channel will be deleted shortly.",
         ephemeral: true,
       });
     }
   }
 
-  else if (interaction.isButton() && interaction.customId === "join_waitlist") {
+  else if (interaction.isButton()) {
     const userId = interaction.user.id;
 
-    if (waitlist.some((u) => u.id === userId)) {
-      return interaction.reply({
-        content: "📝 You're already on the waitlist!",
+    if (interaction.customId === "join_waitlist") {
+      if (waitlist.some((u) => u.id === userId)) {
+        return interaction.reply({
+          content: "📝 You're already on the waitlist!",
+          ephemeral: true,
+        });
+      }
+
+      waitlist.push({ id: userId, username: interaction.user.username });
+
+      await interaction.reply({
+        content: "✅ You have joined the waitlist! Waiting for a match...",
         ephemeral: true,
       });
+
+      if (waitlist.length >= 2) {
+        const player1 = waitlist.shift();
+        const player2 = waitlist.shift();
+
+        activeMatches.set(player1.id, player2.id);
+        activeMatches.set(player2.id, player1.id);
+
+        const matchChannel = await interaction.guild.channels.create(
+          `match-${player1.username}-vs-${player2.username}`,
+          {
+            type: "GUILD_TEXT",
+            permissionOverwrites: [
+              {
+                id: interaction.guild.roles.everyone.id,
+                deny: ["VIEW_CHANNEL"],
+              },
+              {
+                id: player1.id,
+                allow: ["VIEW_CHANNEL", "SEND_MESSAGES"],
+              },
+              {
+                id: player2.id,
+                allow: ["VIEW_CHANNEL", "SEND_MESSAGES"],
+              },
+            ],
+          },
+        );
+
+        matchChannels.set(player1.id, matchChannel.id);
+        matchChannels.set(player2.id, matchChannel.id);
+
+        matchChannel.send(
+          `🎮 <@${player1.id}> vs <@${player2.id}> — Good luck!\nUse \`/report @winner\` command in this channel to report the winner.`,
+        );
+      }
     }
 
-    waitlist.push({ id: userId, username: interaction.user.username });
+    else if (interaction.customId === "leave_waitlist") {
+      const index = waitlist.findIndex((u) => u.id === userId);
+      if (index === -1) {
+        return interaction.reply({
+          content: "ℹ️ You are not on the waitlist.",
+          ephemeral: true,
+        });
+      }
 
-    await interaction.reply({
-      content: "✅ You have joined the waitlist! Waiting for a match...",
-      ephemeral: true,
-    });
-
-    if (waitlist.length >= 2) {
-      const player1 = waitlist.shift();
-      const player2 = waitlist.shift();
-
-      activeMatches.set(player1.id, player2.id);
-      activeMatches.set(player2.id, player1.id);
-
-      const matchChannel = await interaction.guild.channels.create(
-        `match-${player1.username}-vs-${player2.username}`,
-        {
-          type: "GUILD_TEXT",
-          permissionOverwrites: [
-            {
-              id: interaction.guild.roles.everyone.id,
-              deny: ["VIEW_CHANNEL"],
-            },
-            {
-              id: player1.id,
-              allow: ["VIEW_CHANNEL", "SEND_MESSAGES"],
-            },
-            {
-              id: player2.id,
-              allow: ["VIEW_CHANNEL", "SEND_MESSAGES"],
-            },
-          ],
-        }
-      );
-
-      matchChannels.set(player1.id, matchChannel.id);
-      matchChannels.set(player2.id, matchChannel.id);
-
-      matchChannel.send(
-        `🎮 <@${player1.id}> vs <@${player2.id}> — Good luck!\nUse \`/report @winner\` command in this channel to report the winner.`
-      );
+      waitlist.splice(index, 1);
+      await interaction.reply({
+        content: "❎ You have been removed from the waitlist.",
+        ephemeral: true,
+      });
     }
   }
 });
