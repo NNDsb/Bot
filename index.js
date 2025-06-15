@@ -1,12 +1,11 @@
-const {
-  Client,
-  Intents,
-  MessageActionRow,
-  MessageButton,
-  Permissions,
+const { 
+  Client, 
+  Intents, 
+  MessageActionRow, 
+  MessageButton, 
+  Permissions 
 } = require("discord.js");
 const express = require("express");
-const fetch = require("node-fetch");
 
 const app = express();
 app.get("/", (req, res) => res.send("Bot is running!"));
@@ -16,95 +15,15 @@ const client = new Client({
   intents: [Intents.FLAGS.GUILDS, Intents.FLAGS.GUILD_MESSAGES],
 });
 
-const SERVER_LIST_URL =
-  "https://officialtroller.github.io/serverlistv3/public/index.html";
-const TARGET_CHANNEL_NAME = "survival-games";
-
-let knownServerIds = new Set();
-
-async function checkForEuropeSurvivalGames() {
-  try {
-    console.log(`[${new Date().toISOString()}] Checking for new servers...`);
-
-    const res = await fetch(SERVER_LIST_URL);
-    const html = await res.text();
-
-    // Debug: print first 1000 chars to inspect page content (optional)
-    console.log("Page snippet:", html.slice(0, 1000));
-
-    // Improved regex to capture multiline JSON object assigned to window.data
-    const jsonMatch = html.match(/window\.data\s*=\s*(\{[\s\S]*?\});/);
-    if (!jsonMatch) {
-      console.log("❌ Could not find server list JSON data.");
-      return;
-    }
-
-    let data;
-    try {
-      data = JSON.parse(jsonMatch[1]);
-    } catch (err) {
-      console.error("❌ Failed to parse server list JSON data:", err);
-      return;
-    }
-
-    const servers = data.servers || [];
-
-    const newServers = servers.filter(
-      (s) =>
-        s.region === "Europe" && s.mode === "Survival" && !knownServerIds.has(s.id)
-    );
-
-    console.log(`🆕 Found ${newServers.length} new Europe Survival servers.`);
-
-    if (newServers.length === 0) return;
-
-    client.guilds.cache.forEach(async (guild) => {
-      const channel = guild.channels.cache.find(
-        (ch) => ch.name === TARGET_CHANNEL_NAME && ch.isTextBased?.()
-      );
-
-      if (!channel) {
-        console.log(
-          `⚠️ Channel "${TARGET_CHANNEL_NAME}" not found in guild "${guild.name}"`
-        );
-        return;
-      }
-
-      for (const server of newServers) {
-        knownServerIds.add(server.id);
-        console.log(`📢 Announcing new server: ${server.id}`);
-
-        const msg =
-          `🎮 **New Europe Survival Game!**\n` +
-          `🔗 [Click here to join](https://starblast.io/#${server.id})\n` +
-          `🆔 Server ID: **${server.id}**`;
-
-        channel.send(msg).catch(console.error);
-      }
-    });
-  } catch (error) {
-    console.error("❌ Error fetching or processing server list:", error);
-  }
-}
-
-// Rest of your matchmaking bot code (unchanged)
-const waitlist = [];
-const activeMatches = new Map();
-const matchChannels = new Map();
-const eloScores = new Map();
+const waitlist = []; // {id, username}
+const activeMatches = new Map(); // userId -> opponentId
+const matchChannels = new Map(); // userId -> channelId
+const eloScores = new Map(); // userId -> elo, default 1000
 
 client.once("ready", async () => {
-  console.log(`✅ Logged in as ${client.user.tag}`);
+  console.log(`Logged in as ${client.user.tag}`);
 
-  // Debug fetch & log first 2000 chars of server list page
-  try {
-    const res = await fetch(SERVER_LIST_URL);
-    const html = await res.text();
-    console.log("Full snippet (2000 chars):\n", html.slice(0, 2000));
-  } catch (err) {
-    console.error("❌ Error fetching server list page:", err);
-  }
-
+  // Register slash commands for the first guild the bot is in
   const guild = client.guilds.cache.first();
   if (!guild) return console.log("⚠️ Bot is not in any guilds!");
 
@@ -143,34 +62,40 @@ client.once("ready", async () => {
     },
   ]);
   console.log("✅ Slash commands registered");
-
-  checkForEuropeSurvivalGames();
-  setInterval(checkForEuropeSurvivalGames, 60000);
 });
 
 client.on("interactionCreate", async (interaction) => {
-  const { commandName, options, user, guild, channel } = interaction;
-
   if (interaction.isCommand()) {
+    const { commandName, options, user, guild, channel } = interaction;
+
     if (commandName === "ticket") {
+      // Only allow posting one ticket message per channel (optional)
+      // Or just post a new message every time the command runs
+
       const row = new MessageActionRow().addComponents(
         new MessageButton()
           .setCustomId("join_waitlist")
           .setLabel("Join Waitlist")
-          .setStyle("PRIMARY")
+          .setStyle("PRIMARY"),
       );
+
       await interaction.reply({
-        content: "🎟️ Click the button below to join the matchmaking waitlist!",
+        content:
+          "🎟️ Click the button below to join the matchmaking waitlist!",
         components: [row],
-        ephemeral: false,
+        ephemeral: false, // visible to everyone in the channel
       });
-    } else if (commandName === "elo") {
+    }
+
+    else if (commandName === "elo") {
       const elo = eloScores.get(user.id) || 1000;
       await interaction.reply({
         content: `🎯 Your current ELO is **${elo}**.`,
         ephemeral: true,
       });
-    } else if (commandName === "purge") {
+    }
+
+    else if (commandName === "purge") {
       if (!channel.permissionsFor(user).has(Permissions.FLAGS.MANAGE_MESSAGES)) {
         return interaction.reply({
           content: "❌ You do not have permission to manage messages.",
@@ -196,7 +121,10 @@ client.on("interactionCreate", async (interaction) => {
           ephemeral: true,
         });
       }
-    } else if (commandName === "report") {
+    }
+
+    else if (commandName === "report") {
+      // The winner mentioned
       const winner = options.getUser("winner");
       const reporterId = user.id;
       const opponentId = activeMatches.get(reporterId);
@@ -213,6 +141,7 @@ client.on("interactionCreate", async (interaction) => {
         });
       }
 
+      // Make sure the command is used in the match channel for this match
       const matchChannelId = matchChannels.get(reporterId);
       if (channel.id !== matchChannelId) {
         return interaction.reply({
@@ -221,11 +150,13 @@ client.on("interactionCreate", async (interaction) => {
         });
       }
 
+      // Remove match info
       activeMatches.delete(reporterId);
       activeMatches.delete(opponentId);
       matchChannels.delete(reporterId);
       matchChannels.delete(opponentId);
 
+      // Delete the match channel after a delay
       if (channel.deletable) {
         setTimeout(() => channel.delete().catch(() => {}), 2000);
       }
@@ -246,8 +177,9 @@ client.on("interactionCreate", async (interaction) => {
       eloScores.set(winnerId, newWinnerElo);
       eloScores.set(loserId, newLoserElo);
 
+      // Post result in #match-results channel
       const resultsChannel = guild.channels.cache.find(
-        (ch) => ch.name === "match-results"
+        (ch) => ch.name === "match-results",
       );
 
       if (resultsChannel) {
@@ -255,7 +187,7 @@ client.on("interactionCreate", async (interaction) => {
           `🏆 <@${winnerId}> won against <@${loserId}>!\n` +
             `🎯 New ELO ratings:\n` +
             `<@${winnerId}>: **${newWinnerElo}**\n` +
-            `<@${loserId}>: **${newLoserElo}**`
+            `<@${loserId}>: **${newLoserElo}**`,
         );
       }
 
@@ -264,7 +196,9 @@ client.on("interactionCreate", async (interaction) => {
         ephemeral: true,
       });
     }
-  } else if (interaction.isButton() && interaction.customId === "join_waitlist") {
+  }
+
+  else if (interaction.isButton() && interaction.customId === "join_waitlist") {
     const userId = interaction.user.id;
 
     if (waitlist.some((u) => u.id === userId)) {
@@ -274,6 +208,7 @@ client.on("interactionCreate", async (interaction) => {
       });
     }
 
+    // Add user to waitlist
     waitlist.push({ id: userId, username: interaction.user.username });
 
     await interaction.reply({
@@ -281,6 +216,7 @@ client.on("interactionCreate", async (interaction) => {
       ephemeral: true,
     });
 
+    // Try to match players if 2 or more are waiting
     if (waitlist.length >= 2) {
       const player1 = waitlist.shift();
       const player2 = waitlist.shift();
@@ -288,6 +224,7 @@ client.on("interactionCreate", async (interaction) => {
       activeMatches.set(player1.id, player2.id);
       activeMatches.set(player2.id, player1.id);
 
+      // Create private match channel
       const matchChannel = await interaction.guild.channels.create(
         `match-${player1.username}-vs-${player2.username}`,
         {
@@ -306,14 +243,14 @@ client.on("interactionCreate", async (interaction) => {
               allow: ["VIEW_CHANNEL", "SEND_MESSAGES"],
             },
           ],
-        }
+        },
       );
 
       matchChannels.set(player1.id, matchChannel.id);
       matchChannels.set(player2.id, matchChannel.id);
 
       matchChannel.send(
-        `🎮 <@${player1.id}> vs <@${player2.id}> — Good luck!\nUse \`/report @winner\` command in this channel to report the winner.`
+        `🎮 <@${player1.id}> vs <@${player2.id}> — Good luck!\nUse \`/report @winner\` command in this channel to report the winner.`,
       );
     }
   }
