@@ -50,7 +50,8 @@ async function checkForEuropeSurvivalGames() {
     const servers = data.servers || [];
 
     const newServers = servers.filter(
-      (s) => s.region === "Europe" && s.mode === "Survival" && !knownServerIds.has(s.id)
+      (s) =>
+        s.region === "Europe" && s.mode === "Survival" && !knownServerIds.has(s.id)
     );
 
     console.log(`🆕 Found ${newServers.length} new Europe Survival servers.`);
@@ -63,7 +64,9 @@ async function checkForEuropeSurvivalGames() {
       );
 
       if (!channel) {
-        console.log(`⚠️ Channel "${TARGET_CHANNEL_NAME}" not found in guild "${guild.name}"`);
+        console.log(
+          `⚠️ Channel "${TARGET_CHANNEL_NAME}" not found in guild "${guild.name}"`
+        );
         return;
       }
 
@@ -92,6 +95,15 @@ const eloScores = new Map();
 
 client.once("ready", async () => {
   console.log(`✅ Logged in as ${client.user.tag}`);
+
+  // Debug fetch & log first 2000 chars of server list page
+  try {
+    const res = await fetch(SERVER_LIST_URL);
+    const html = await res.text();
+    console.log("Full snippet (2000 chars):\n", html.slice(0, 2000));
+  } catch (err) {
+    console.error("❌ Error fetching server list page:", err);
+  }
 
   const guild = client.guilds.cache.first();
   if (!guild) return console.log("⚠️ Bot is not in any guilds!");
@@ -306,8 +318,5 @@ client.on("interactionCreate", async (interaction) => {
     }
   }
 });
-const res = await fetch(SERVER_LIST_URL);
-const html = await res.text();
-console.log(html.slice(0, 2000)); // print first 2000 chars
 
 client.login(process.env["token"]);
