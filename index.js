@@ -1,9 +1,9 @@
-const { 
-  Client, 
-  Intents, 
-  MessageActionRow, 
-  MessageButton, 
-  Permissions 
+const {
+  Client,
+  Intents,
+  MessageActionRow,
+  MessageButton,
+  Permissions
 } = require("discord.js");
 const express = require("express");
 const fetch = require("node-fetch");
@@ -23,60 +23,66 @@ let knownServerIds = new Set();
 
 async function checkForEuropeSurvivalGames() {
   try {
+    console.log(`[${new Date().toISOString()}] Checking for new servers...`);
+
     const res = await fetch(SERVER_LIST_URL);
     const html = await res.text();
 
-    // Extract JSON data from the <script> tag
     const jsonMatch = html.match(/window\.data\s*=\s*(\{.*?\});/s);
     if (!jsonMatch) {
-      console.log('Could not find server list JSON data.');
+      console.log('❌ Could not find server list JSON data.');
       return;
     }
 
     const data = JSON.parse(jsonMatch[1]);
     const servers = data.servers || [];
 
-    // Filter new Europe Survival servers
-    const newServers = servers.filter(s => {
-      return s.region === 'Europe' && s.mode === 'Survival' && !knownServerIds.has(s.id);
-    });
+    const newServers = servers.filter(s =>
+      s.region === 'Europe' &&
+      s.mode === 'Survival' &&
+      !knownServerIds.has(s.id)
+    );
+
+    console.log(`🆕 Found ${newServers.length} new Europe Survival servers.`);
 
     if (newServers.length === 0) return;
 
     client.guilds.cache.forEach(async guild => {
-      const channel = guild.channels.cache.find(ch => ch.name === TARGET_CHANNEL_NAME && ch.isTextBased());
+      const channel = guild.channels.cache.find(ch =>
+        ch.name === TARGET_CHANNEL_NAME &&
+        ch.isTextBased?.()
+      );
 
       if (!channel) {
-        console.log(`Channel ${TARGET_CHANNEL_NAME} not found in guild ${guild.name}`);
+        console.log(`⚠️ Channel "${TARGET_CHANNEL_NAME}" not found in guild "${guild.name}"`);
         return;
       }
 
       for (const server of newServers) {
         knownServerIds.add(server.id);
+        console.log(`📢 Announcing new server: ${server.id}`);
 
-        const msg = `🎮 New Europe Survival game found!\n` +
-          `**Server:** ${server.name}\n` +
-          `**Players:** ${server.players}/${server.maxPlayers}\n` +
-          `**IP:** ${server.ip}\n` +
-          `**Port:** ${server.port}`;
+        const msg = `🎮 **New Europe Survival Game!**\n` +
+          `🔗 [Click here to join](https://starblast.io/#${server.id})\n` +
+          `🆔 Server ID: **${server.id}**`;
 
         channel.send(msg).catch(console.error);
       }
     });
   } catch (error) {
-    console.error('Error fetching or processing server list:', error);
+    console.error('❌ Error fetching or processing server list:', error);
   }
 }
 
-const waitlist = []; // {id, username}
-const activeMatches = new Map(); // userId -> opponentId
-const matchChannels = new Map(); // userId -> channelId
-const eloScores = new Map(); // userId -> elo, default 1000
+// Rest of your matchmaking bot code (unchanged)
+const waitlist = [];
+const activeMatches = new Map();
+const matchChannels = new Map();
+const eloScores = new Map();
 
 client.once("ready", async () => {
-  console.log(`Logged in as ${client.user.tag}`);
+  console.log(`✅ Logged in as ${client.user.tag}`);
 
-  // Register slash commands on the first guild the bot is in
   const guild = client.guilds.cache.first();
   if (!guild) return console.log("⚠️ Bot is not in any guilds!");
 
@@ -116,15 +122,14 @@ client.once("ready", async () => {
   ]);
   console.log("✅ Slash commands registered");
 
-  // Start checking the server list
   checkForEuropeSurvivalGames();
   setInterval(checkForEuropeSurvivalGames, 60000);
 });
 
 client.on("interactionCreate", async (interaction) => {
-  if (interaction.isCommand()) {
-    const { commandName, options, user, guild, channel } = interaction;
+  const { commandName, options, user, guild, channel } = interaction;
 
+  if (interaction.isCommand()) {
     if (commandName === "ticket") {
       const row = new MessageActionRow().addComponents(
         new MessageButton()
@@ -132,7 +137,6 @@ client.on("interactionCreate", async (interaction) => {
           .setLabel("Join Waitlist")
           .setStyle("PRIMARY"),
       );
-
       await interaction.reply({
         content: "🎟️ Click the button below to join the matchmaking waitlist!",
         components: [row],
