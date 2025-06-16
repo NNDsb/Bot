@@ -1,9 +1,9 @@
-const { 
-  Client, 
-  Intents, 
-  MessageActionRow, 
-  MessageButton, 
-  Permissions 
+const {
+  Client,
+  Intents,
+  MessageActionRow,
+  MessageButton,
+  Permissions
 } = require("discord.js");
 const express = require("express");
 const fs = require("fs");
@@ -70,7 +70,7 @@ client.once("ready", async () => {
     },
     {
       name: "report",
-      description: "Report the winner of your match",
+      description: "Report the winner of a match",
       options: [
         {
           name: "winner",
@@ -145,70 +145,105 @@ client.on("interactionCreate", async (interaction) => {
 
     else if (commandName === "report") {
       const winner = options.getUser("winner");
-      const reporterId = user.id;
-      const opponentId = activeMatches.get(reporterId);
+      const reporterMember = await guild.members.fetch(user.id);
+      const winnerMember = await guild.members.fetch(winner.id);
+      const requiredRoleName = "Duel Game Reporter";
+
+      const hasPermission = reporterMember.roles.cache.some(
+        (role) => role.name === requiredRoleName
+      );
+
+      if (!hasPermission) {
+        return interaction.reply({
+          content: "❌ You don't have permission to use this command. Only Duel Game Reporter role can report matches.",
+          ephemeral: true,
+        });
+      }
+
+      const opponentId = activeMatches.get(winner.id);
       if (!opponentId) {
         return interaction.reply({
-          content: "❌ You are not currently in a match.",
-          ephemeral: true,
-        });
-      }
-      if (winner.id !== reporterId && winner.id !== opponentId) {
-        return interaction.reply({
-          content: "❌ The mentioned user is not part of your match.",
+          content: "❌ The mentioned user is not currently in a match.",
           ephemeral: true,
         });
       }
 
-      const matchChannelId = matchChannels.get(reporterId);
+      const matchChannelId = matchChannels.get(winner.id);
       if (channel.id !== matchChannelId) {
         return interaction.reply({
-          content: "❌ You can only report match results in your match channel.",
+          content: "❌ You can only report match results in the specific match channel.",
           ephemeral: true,
         });
       }
 
-      activeMatches.delete(reporterId);
-      activeMatches.delete(opponentId);
-      matchChannels.delete(reporterId);
-      matchChannels.delete(opponentId);
+      const loserId = opponentId;
+      activeMatches.delete(winner.id);
+      activeMatches.delete(loserId);
+      matchChannels.delete(winner.id);
+      matchChannels.delete(loserId);
 
       if (channel.deletable) {
         setTimeout(() => channel.delete().catch(() => {}), 2000);
       }
 
-      const winnerId = winner.id;
-      const loserId = winnerId === reporterId ? opponentId : reporterId;
-
-      const winnerElo = eloScores.get(winnerId) || 1000;
+      const winnerElo = eloScores.get(winner.id) || 1000;
       const loserElo = eloScores.get(loserId) || 1000;
-
       const k = 30;
       const expectedWinner = 1 / (1 + 10 ** ((loserElo - winnerElo) / 400));
       const expectedLoser = 1 / (1 + 10 ** ((winnerElo - loserElo) / 400));
-
       const newWinnerElo = Math.round(winnerElo + k * (1 - expectedWinner));
       const newLoserElo = Math.round(loserElo + k * (0 - expectedLoser));
-
-      eloScores.set(winnerId, newWinnerElo);
+      eloScores.set(winner.id, newWinnerElo);
       eloScores.set(loserId, newLoserElo);
       saveElo();
 
-      const resultsChannel = guild.channels.cache.find(
-        (ch) => ch.name === "match-results",
-      );
+      async function updateEloRole(member, newElo) {
+        const rankRoles = [
+          { name: "Duel Rank F", min: 0, max: 1000 },
+          { name: "Duel Rank D", min: 1001, max: 1100 },
+          { name: "Duel Rank C", min: 1101, max: 1200 },
+          { name: "Duel Rank B", min: 1201, max: 1300 },
+          { name: "Duel Rank A", min: 1301, max: 1400 },
+          { name: "Duel Rank S", min: 1401, max: 1500 },
+          { name: "Duel Rank S+", min: 1501, max: Infinity },
+        ];
 
+        const currentRoles = member.roles.cache;
+        const newRank = rankRoles.find(r => newElo >= r.min && newElo <= r.max);
+        if (!newRank) return;
+
+        const newRole = guild.roles.cache.find(r => r.name === newRank.name);
+        if (!newRole) return;
+
+        const rolesToRemove = rankRoles
+          .map(r => guild.roles.cache.find(role => role.name === r.name))
+          .filter(role => role && currentRoles.has(role.id) && role.id !== newRole.id);
+
+        for (const role of rolesToRemove) {
+          await member.roles.remove(role).catch(() => {});
+        }
+
+        if (!currentRoles.has(newRole.id)) {
+          await member.roles.add(newRole).catch(() => {});
+        }
+      }
+
+      const loserMember = await guild.members.fetch(loserId);
+      await updateEloRole(winnerMember, newWinnerElo);
+      await updateEloRole(loserMember, newLoserElo);
+
+      const resultsChannel = guild.channels.cache.find(ch => ch.name === "match-results");
       if (resultsChannel) {
         resultsChannel.send(
-          `🏆 <@${winnerId}> won against <@${loserId}>!\n` +
-            `🎯 New ELO ratings:\n` +
-            `<@${winnerId}>: **${newWinnerElo}**\n` +
-            `<@${loserId}>: **${newLoserElo}**`,
+          `🏆 <@${winner.id}> won against <@${loserId}>!\n` +
+          `🎯 New ELO ratings:\n` +
+          `<@${winner.id}>: **${newWinnerElo}**\n` +
+          `<@${loserId}>: **${newLoserElo}**`
         );
       }
 
       await interaction.reply({
-        content: "✅ Match result recorded and channel will be deleted shortly.",
+        content: "✅ Match result has been recorded. This channel will be deleted shortly.",
         ephemeral: true,
       });
     }
