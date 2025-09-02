@@ -1,7 +1,10 @@
-const { 
-  Client, 
-  GatewayIntentBits, 
-  PermissionFlagsBits 
+// Discord.js v14
+const {
+  Client,
+  GatewayIntentBits,
+  PermissionFlagsBits,
+  ChannelType,
+  ApplicationCommandOptionType,
 } = require("discord.js");
 const express = require("express");
 
@@ -11,18 +14,25 @@ app.listen(3000, () => console.log("✅ Web server is running."));
 
 const client = new Client({
   intents: [
-    GatewayIntentBits.Guilds, 
-    GatewayIntentBits.GuildMessages, 
-    GatewayIntentBits.MessageContent, 
-    GatewayIntentBits.GuildMembers
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildMembers,
   ],
 });
 
+// Optional: set SPAM_CHANNEL_ID in your environment for perfect matching
+const SPAM_CHANNEL_ID = process.env.SPAM_CHANNEL_ID || null;
+
+// ---- Register /purge
 client.once("ready", async () => {
   console.log(`✅ Logged in as ${client.user.tag}`);
 
   const guild = client.guilds.cache.first();
-  if (!guild) return console.log("⚠️ Bot is not in any guilds!");
+  if (!guild) {
+    console.log("⚠️ Bot is not in any guilds!");
+    return;
+  }
 
   await guild.commands.set([
     {
@@ -31,8 +41,8 @@ client.once("ready", async () => {
       options: [
         {
           name: "amount",
-          type: 4, // INTEGER
-          description: "Number of messages to delete",
+          description: "Number of messages to delete (1-100)",
+          type: ApplicationCommandOptionType.Integer,
           required: true,
         },
       ],
@@ -41,16 +51,23 @@ client.once("ready", async () => {
   console.log("✅ Slash commands registered");
 });
 
-// =============== PURGE COMMAND ===============
+// ---- /purge
 client.on("interactionCreate", async (interaction) => {
-  if (!interaction.isCommand()) return;
-
-  const { commandName, options, user, channel } = interaction;
+  if (!interaction.isChatInputCommand()) return;
+  const { commandName, options, user, channel, guild } = interaction;
 
   if (commandName === "purge") {
-    if (!channel.permissionsFor(user).has(PermissionFlagsBits.ManageMessages)) {
+    // Check user's permission
+    if (!channel.permissionsFor(user)?.has(PermissionFlagsBits.ManageMessages)) {
       return interaction.reply({
         content: "❌ You do not have permission to manage messages.",
+        ephemeral: true,
+      });
+    }
+    // Check bot's permission
+    if (!channel.permissionsFor(guild.members.me)?.has(PermissionFlagsBits.ManageMessages)) {
+      return interaction.reply({
+        content: "❌ I’m missing **Manage Messages** permission.",
         ephemeral: true,
       });
     }
@@ -65,74 +82,112 @@ client.on("interactionCreate", async (interaction) => {
 
     try {
       await channel.bulkDelete(amount, true);
-      interaction.reply({
-        content: `✅ Deleted ${amount} messages.`,
-        ephemeral: true,
-      });
-    } catch {
-      interaction.reply({
-        content: "❌ Could not delete messages older than 14 days.",
+      await interaction.reply({ content: `✅ Deleted ${amount} messages.`, ephemeral: true });
+    } catch (err) {
+      console.error("bulkDelete error:", err);
+      await interaction.reply({
+        content: "❌ Could not delete (messages might be older than 14 days).",
         ephemeral: true,
       });
     }
   }
 });
 
-// =============== MESSAGE EVENTS ===============
-const userMessages = new Map();
+// ---- Helpers
+const inviteRegex = /(discord\.gg\/|discord\.com\/invite\/)[\w-]+/i;
+const userMessages = new Map(); // userId -> [timestamps]
 
+async function safeTimeout(member, ms, reason) {
+  // Check bot permission & hierarchy first
+  const me = member.guild.members.me;
+  if (!me.permissions.has(PermissionFlagsBits.ModerateMembers)) {
+    console.warn("⚠️ Missing 'Moderate Members' permission. Cannot timeout.");
+    return false;
+  }
+  if (me.roles.highest.comparePositionTo(member.roles.highest) <= 0) {
+    console.warn("⚠️ My role is not higher than the target user. Cannot timeout.");
+    return false;
+  }
+
+  try {
+    await member.timeout(ms, reason);
+    return true;
+  } catch (err) {
+    console.error("❌ Timeout failed:", err);
+    return false;
+  }
+}
+
+function isSpamChannel(channel) {
+  if (!channel || channel.type !== ChannelType.GuildText) return false;
+  if (SPAM_CHANNEL_ID && channel.id === SPAM_CHANNEL_ID) return true;
+  // case-insensitive name check
+  return (channel.name || "").toLowerCase() === "spam";
+}
+
+// ---- Message events
 client.on("messageCreate", async (message) => {
-  if (message.author.bot) return;
+  if (!message.guild || message.author.bot) return;
 
   const content = message.content.toLowerCase();
 
-  // --- Greeting
+  // Greeting (exact "sa")
   if (content === "sa") {
-    return message.reply("Aleyküm Selam Kardeş");
+    try { await message.reply("Aleyküm Selam Kardeş"); } catch {}
+    return;
   }
 
-  // --- Anti-invite
-  if (content.includes("discord.gg/")) {
+  // Anti-invite
+  if (inviteRegex.test(content)) {
     try {
-      await message.delete();
-      const member = await message.guild.members.fetch(message.author.id);
+      // Delete if we can
+      if (message.guild.members.me.permissions.has(PermissionFlagsBits.ManageMessages)) {
+        await message.delete().catch(() => {});
+      } else {
+        console.warn("⚠️ Missing 'Manage Messages' permission to delete invite.");
+      }
 
-      await member.timeout(60 * 1000, "Posted a Discord invite"); // 1 minute timeout
-      await message.author.send("❌ Discord invites are not allowed. You have been timed out for 1 minute.")
-        .catch(() => {});
+      const member = message.member ?? (await message.guild.members.fetch(message.author.id).catch(() => null));
+      if (member) {
+        const ok = await safeTimeout(member, 60_000, "Posted a Discord invite");
+        if (ok) {
+          // DM user (you said DM already works; keeping it)
+          await message.author.send("❌ Discord invites are not allowed. You have been timed out for 1 minute.").catch(() => {});
+        }
+      }
     } catch (err) {
-      console.error("Failed to timeout user for invite:", err);
+      console.error("Invite moderation error:", err);
     }
     return;
   }
 
-  // --- Anti-spam (ignore channel "spam")
-  if (message.channel.name !== "spam") {
-    const userId = message.author.id;
-    const now = Date.now();
+  // Anti-spam (ignore #spam)
+  if (isSpamChannel(message.channel)) return;
 
-    if (!userMessages.has(userId)) {
-      userMessages.set(userId, []);
-    }
+  const userId = message.author.id;
+  const now = Date.now();
+  const windowMs = 3000;
+  const limit = 5;
 
-    const timestamps = userMessages.get(userId);
-    timestamps.push(now);
+  const list = userMessages.get(userId) || [];
+  // push now, then trim to window
+  list.push(now);
+  const recent = list.filter((t) => now - t < windowMs);
+  userMessages.set(userId, recent);
 
-    // keep only last 3 seconds
-    const filtered = timestamps.filter(t => now - t < 3000);
-    userMessages.set(userId, filtered);
-
-    if (filtered.length >= 5) {
-      try {
-        const member = await message.guild.members.fetch(userId);
-        await member.timeout(60 * 1000, "Spamming messages"); // 1 minute timeout
-        await message.author.send("⏳ You have been timed out for 1 minute due to spamming.")
-          .catch(() => {});
-      } catch (err) {
-        console.error("Failed to timeout user for spam:", err);
+  if (recent.length >= limit) {
+    // Reset immediately to avoid repeated punishments
+    userMessages.set(userId, []);
+    try {
+      const member = message.member ?? (await message.guild.members.fetch(userId).catch(() => null));
+      if (member) {
+        const ok = await safeTimeout(member, 60_000, "Spamming messages");
+        if (ok) {
+          await message.author.send("⏳ You have been timed out for 1 minute due to spamming.").catch(() => {});
+        }
       }
-
-      userMessages.set(userId, []); // reset
+    } catch (err) {
+      console.error("Spam moderation error:", err);
     }
   }
 });
