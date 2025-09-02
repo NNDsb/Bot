@@ -71,7 +71,7 @@ client.on("messageCreate", (message) => {
   if (message.author.bot) return;
 
   if (message.content.toLowerCase() === "sa") {
-    message.reply("Aleykum Salam Habibi");
+    message.reply("Aleyküm Selam Kardeş");
   }
 });
 
