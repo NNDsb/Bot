@@ -181,15 +181,15 @@ client.on("messageCreate", async (message) => {
     try {
       const member = message.member ?? (await message.guild.members.fetch(userId).catch(() => null));
       if (member) {
-        const ok = await safeTimeout(member, 60_000, "Spamming messages");
+        // 10 minutes = 600,000 ms
+        const ok = await safeTimeout(member, 600_000, "Spamming messages");
         if (ok) {
-          await message.author.send("⏳ You have been timed out for 1 minute due to spamming.").catch(() => {});
+          await message.author.send("⏳ You have been timed out for **10 minutes** due to spamming.").catch(() => {});
         }
       }
     } catch (err) {
       console.error("Spam moderation error:", err);
     }
   }
-});
 
 client.login(process.env["token"]);
