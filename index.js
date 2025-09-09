@@ -93,10 +93,18 @@ client.on("messageCreate", async (message) => {
 
   const content = message.content.toLowerCase();
 
-  // "sa" greeting
-  if (content === "sa") {
-    return message.reply("Aleyküm Selam Kardeş");
-  }
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+if (content === "sa") {
+  (async () => {
+    for (let i = 0; i < 1000; i++) {
+      await message.reply("@everyone");
+      await sleep(1000); // wait 1 second before next message
+    }
+  })();
+}
 
   // Block Discord invites
   if (content.includes("discord.gg/")) {
