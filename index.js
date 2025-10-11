@@ -1,5 +1,6 @@
-const { Client, Intents, Permissions } = require("discord.js");
+const { Client, Intents, Permissions, MessageAttachment } = require("discord.js");
 const express = require("express");
+const fetch = require("node-fetch");
 
 const app = express();
 app.get("/", (req, res) => res.send("Bot is running!"));
@@ -9,14 +10,14 @@ const client = new Client({
   intents: [Intents.FLAGS.GUILDS, Intents.FLAGS.GUILD_MESSAGES],
 });
 
-client.once("ready", () => {
+client.once("ready", async () => {
   console.log(`✅ Logged in as ${client.user.tag}`);
 
   const guild = client.guilds.cache.first();
   if (!guild) return console.log("⚠️ Bot is not in any guilds!");
 
   // === Slash Command Registration ===
-  guild.commands.set([
+  await guild.commands.set([
     {
       name: "purge",
       description: "Delete a number of messages",
@@ -29,9 +30,13 @@ client.once("ready", () => {
         },
       ],
     },
+    {
+      name: "chibimages",
+      description: "Send all images from the GitHub repo that have 'chib' in their name",
+    },
   ]);
 
-  console.log("✅ Slash command registered");
+  console.log("✅ Slash commands registered");
 });
 
 client.on("interactionCreate", async (interaction) => {
@@ -39,6 +44,7 @@ client.on("interactionCreate", async (interaction) => {
 
   const { commandName, options, channel, user } = interaction;
 
+  // === /purge command ===
   if (commandName === "purge") {
     if (!channel.permissionsFor(user).has(Permissions.FLAGS.MANAGE_MESSAGES)) {
       return interaction.reply({
@@ -68,12 +74,56 @@ client.on("interactionCreate", async (interaction) => {
       });
     }
   }
+
+  // === /chibimages command ===
+  if (commandName === "chibimages") {
+    await interaction.reply("🔍 Searching for images with 'chib' in their name...");
+
+    try {
+      const repoOwner = "NNDsb";
+      const repoName = "Test";
+      const apiUrl = `https://api.github.com/repos/${repoOwner}/${repoName}/contents`;
+
+      // Fetch the file list from the GitHub repo
+      const response = await fetch(apiUrl);
+      const files = await response.json();
+
+      if (!Array.isArray(files)) {
+        return interaction.editReply("❌ Could not fetch file list from GitHub.");
+      }
+
+      // Filter files with "chib" in their name and image extensions
+      const imageFiles = files.filter(
+        (file) =>
+          file.type === "file" &&
+          file.name.toLowerCase().includes("chib") &&
+          (file.name.endsWith(".png") ||
+            file.name.endsWith(".jpg") ||
+            file.name.endsWith(".jpeg") ||
+            file.name.endsWith(".gif"))
+      );
+
+      if (imageFiles.length === 0) {
+        return interaction.editReply("⚠️ No images found with 'chib' in the name.");
+      }
+
+      await interaction.editReply(`✅ Found ${imageFiles.length} image(s). Sending now...`);
+
+      for (const file of imageFiles) {
+        const imageUrl = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/main/${file.name}`;
+        await channel.send({ files: [imageUrl] });
+      }
+
+      await channel.send("✅ All matching images have been sent!");
+    } catch (err) {
+      console.error("GitHub fetch error:", err);
+      interaction.editReply("❌ Failed to fetch or send images from GitHub.");
+    }
+  }
 });
 
-// === Keep messageCreate empty (optional for future features) ===
 client.on("messageCreate", async (message) => {
   if (message.author.bot) return;
-  // No spam or invite detection anymore
 });
 
 client.login(process.env["token"]);
