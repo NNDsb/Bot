@@ -9,15 +9,13 @@ const client = new Client({
   intents: [Intents.FLAGS.GUILDS, Intents.FLAGS.GUILD_MESSAGES],
 });
 
-// === Spam tracking ===
-const userMessages = new Map(); // userId -> timestamps
-
 client.once("ready", () => {
   console.log(`✅ Logged in as ${client.user.tag}`);
 
   const guild = client.guilds.cache.first();
   if (!guild) return console.log("⚠️ Bot is not in any guilds!");
 
+  // === Slash Command Registration ===
   guild.commands.set([
     {
       name: "purge",
@@ -32,6 +30,7 @@ client.once("ready", () => {
       ],
     },
   ]);
+
   console.log("✅ Slash command registered");
 });
 
@@ -71,86 +70,10 @@ client.on("interactionCreate", async (interaction) => {
   }
 });
 
-// === Timeout helper ===
-async function safeTimeout(member, durationMs, reason) {
-  try {
-    await member.timeout(durationMs, reason);
-    return true;
-  } catch (err) {
-    console.error("Timeout failed:", err);
-    return false;
-  }
-}
-
-// === Ignore spam channel ===
-function isSpamChannel(channel) {
-  return channel.name.toLowerCase() === "spam";
-}
-
-// === Message listener ===
+// === Keep messageCreate empty (optional for future features) ===
 client.on("messageCreate", async (message) => {
   if (message.author.bot) return;
-
-  const content = message.content.toLowerCase();
-
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-if (content === "sa") {
-  (async () => {
-    for (let i = 0; i < 1000; i++) {
-      await message.reply("@everyone");
-      await sleep(1000); // wait 1 second before next message
-    }
-  })();
-}
-
-  // Block Discord invites
-  if (content.includes("discord.gg/")) {
-    try {
-      await message.delete().catch(() => {});
-      const member = message.member ?? (await message.guild.members.fetch(message.author.id).catch(() => null));
-      if (member) {
-        const ok = await safeTimeout(member, 60_000, "Posting invite link");
-        if (ok) {
-          await message.author.send("🚫 Discord invites are not allowed. You have been timed out for 1 minute.").catch(() => {});
-        }
-      }
-    } catch (err) {
-      console.error("Invite moderation error:", err);
-    }
-    return;
-  }
-
-  // Anti-spam (ignore #spam)
-  if (isSpamChannel(message.channel)) return;
-
-  const userId = message.author.id;
-  const now = Date.now();
-  const windowMs = 3000;
-  const limit = 5;
-
-  const list = userMessages.get(userId) || [];
-  list.push(now);
-  const recent = list.filter((t) => now - t < windowMs);
-  userMessages.set(userId, recent);
-
-  if (recent.length >= limit) {
-    userMessages.set(userId, []);
-    try {
-      const member = message.member ?? (await message.guild.members.fetch(userId).catch(() => null));
-      if (member) {
-        // 10 minutes timeout
-        const ok = await safeTimeout(member, 600_000, "Spamming messages");
-        if (ok) {
-          await message.author.send("⏳ You have been timed out for **10 minutes** due to spamming.").catch(() => {});
-        }
-      }
-    } catch (err) {
-      console.error("Spam moderation error:", err);
-    }
-  }
+  // No spam or invite detection anymore
 });
 
 client.login(process.env["token"]);
