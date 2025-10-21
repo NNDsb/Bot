@@ -139,8 +139,8 @@ client.on("messageCreate", async (message) => {
     const embed = {
       color: 0xffa5d8, // Soft pink/purple style wie OwO bot
       description: `**${message.author}** does things to **${mentionedUser}**...`,
-      image: {
-        url: "https://media1.tenor.com/m/laGDYo_6xW0AAAAd/midori-saibamidori.gif", // <-- GIF hier einfügen
+      image: {aa
+        url: "https://c.tenor.com/laGDYo_6xW0AAAAd/tenor.gif", // <-- GIF hier einfügen
       },
       footer: {
         text: "Powered by Cunny Bot",
