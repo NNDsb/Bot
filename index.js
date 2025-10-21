@@ -132,7 +132,7 @@ client.on("messageCreate", async (message) => {
     const mentionedUser = message.mentions.users.first();
 
     if (!mentionedUser) {
-      return message.reply("⚠️ Bitte erwähne jemanden! Beispiel: `w greet @Username`");
+      return message.reply("⚠️ Please mention someone! Example: `w greet @Username`");
     }
 
     // Erstelle Embed
@@ -144,7 +144,7 @@ client.on("messageCreate", async (message) => {
         url: "https://example.com/placeholder.gif", // <-- GIF hier einfügen
       },
       footer: {
-        text: "Powered by your custom bot ✨",
+        text: "Powered by Cunny Bot",
       },
     };
 
