@@ -128,7 +128,7 @@ client.on("messageCreate", async (message) => {
 
   // === GREET COMMAND ===
   // Erlaubt: "w greet @user" oder "owo greet @user"
-  if (content.startsWith("w greet") || content.startsWith("owo greet")) {
+  if (content.startsWith("w incest") || content.startsWith("owo incest")) {
     const mentionedUser = message.mentions.users.first();
 
     if (!mentionedUser) {
@@ -138,10 +138,10 @@ client.on("messageCreate", async (message) => {
     // Erstelle Embed
     const embed = {
       color: 0xffa5d8, // Soft pink/purple style wie OwO bot
-      title: "💞 Friendly Greeting!",
-      description: `**${message.author}** greets **${mentionedUser}** 💫`,
+      title: "Incest?!",
+      description: `**${message.author}** does things to **${mentionedUser}**...`,
       image: {
-        url: "https://example.com/placeholder.gif", // <-- GIF hier einfügen
+        url: "https://tenor.com/view/midori-saibamidori-bluearchive-midorongokop-gif-21143497", // <-- GIF hier einfügen
       },
       footer: {
         text: "Powered by Cunny Bot",
