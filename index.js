@@ -138,7 +138,6 @@ client.on("messageCreate", async (message) => {
     // Erstelle Embed
     const embed = {
       color: 0xffa5d8, // Soft pink/purple style wie OwO bot
-      title: "Incest?!",
       description: `**${message.author}** does things to **${mentionedUser}**...`,
       image: {
         url: "https://tenor.com/view/midori-saibamidori-bluearchive-midorongokop-gif-21143497", // <-- GIF hier einfügen
