@@ -121,7 +121,36 @@ client.on("interactionCreate", async (interaction) => {
     }
   }
 });
+client.on("messageCreate", async (message) => {
+  if (message.author.bot) return; // Ignoriere Bots
 
+  const content = message.content.toLowerCase().trim();
+
+  // === GREET COMMAND ===
+  // Erlaubt: "w greet @user" oder "owo greet @user"
+  if (content.startsWith("w greet") || content.startsWith("owo greet")) {
+    const mentionedUser = message.mentions.users.first();
+
+    if (!mentionedUser) {
+      return message.reply("⚠️ Bitte erwähne jemanden! Beispiel: `w greet @Username`");
+    }
+
+    // Erstelle Embed
+    const embed = {
+      color: 0xffa5d8, // Soft pink/purple style wie OwO bot
+      title: "💞 Friendly Greeting!",
+      description: `**${message.author}** greets **${mentionedUser}** 💫`,
+      image: {
+        url: "https://example.com/placeholder.gif", // <-- GIF hier einfügen
+      },
+      footer: {
+        text: "Powered by your custom bot ✨",
+      },
+    };
+
+    return message.channel.send({ embeds: [embed] });
+  }
+});
 client.on("messageCreate", async (message) => {
   if (message.author.bot) return;
 });
