@@ -140,7 +140,7 @@ client.on("messageCreate", async (message) => {
       color: 0xffa5d8, // Soft pink/purple style wie OwO bot
       description: `**${message.author}** does things to **${mentionedUser}**...`,
       image: {
-        url: "https://tenor.com/de/view/midori-saibamidori-bluearchive-midorongokop-gif-21143497", // <-- GIF hier einfügen
+        url: "https://media.tenor.com/qWqCwH6-7KIAAAAC/midori-saibamidori.gif", // <-- GIF hier einfügen
       },
       footer: {
         text: "Powered by Cunny Bot",
