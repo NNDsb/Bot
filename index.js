@@ -126,21 +126,36 @@ client.on("messageCreate", async (message) => {
 
   const content = message.content.toLowerCase().trim();
 
-  // === GREET COMMAND ===
-  // Erlaubt: "w greet @user" oder "owo greet @user"
-  if (content.startsWith("w incest") || content.startsWith("owo incest")) {
+  // === INCEST COMMAND ===
+  // Erlaubt: "w incest @user" oder "owo incest @user"
+  if (
+    content.toLowerCase().startsWith("w incest") ||
+    content.toLowerCase().startsWith("owo incest")
+  ) {
     const mentionedUser = message.mentions.users.first();
 
     if (!mentionedUser) {
-      return message.reply("⚠️ Please mention someone! Example: `w greet @Username`");
+      return message.reply("⚠️ Please mention someone! Example: `w incest @Username`");
     }
 
-    // Erstelle Embed
+    // 🎞️ Liste zufälliger GIFs (du kannst hier beliebig eigene hinzufügen)
+    const gifs = [
+      "https://c.tenor.com/LHZoG2CfdGoAAAAC/tenor.gif",
+      "https://c.tenor.com/laGDYo_6xW0AAAAd/tenor.gif",
+      "https://c.tenor.com/DdID18iXClYAAAAC/tenor.gif",
+      "https://c.tenor.com/2PZQDkOB0q0AAAAC/tenor.gif",
+      "https://c.tenor.com/g5bTQsrpC5kAAAAC/tenor.gif",
+    ];
+
+    // 🎲 Zufälliges GIF auswählen
+    const randomGif = gifs[Math.floor(Math.random() * gifs.length)];
+
+    // 💌 Embed erstellen
     const embed = {
-      color: 0xffa5d8, // Soft pink/purple style wie OwO bot
-      description: `**${message.author}** does things to **${mentionedUser}**...`,
+      color: 0xffa5d8, // sanftes Rosa/Lila (OwO-Style)
+      description: `💞 **${message.author}** does things to **${mentionedUser}**...`,
       image: {
-        url: "https://c.tenor.com/laGDYo_6xW0AAAAd/tenor.gif", // <-- GIF hier einfügen
+        url: randomGif,
       },
       footer: {
         text: "Powered by Cunny Bot",
