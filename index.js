@@ -139,7 +139,7 @@ client.on("messageCreate", async (message) => {
     const embed = {
       color: 0xffa5d8, // Soft pink/purple style wie OwO bot
       description: `**${message.author}** does things to **${mentionedUser}**...`,
-      image: {aa
+      image: {
         url: "https://c.tenor.com/laGDYo_6xW0AAAAd/tenor.gif", // <-- GIF hier einfügen
       },
       footer: {
