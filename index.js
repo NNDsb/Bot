@@ -10,7 +10,7 @@ const client = new Client({
   intents: [Intents.FLAGS.GUILDS, Intents.FLAGS.GUILD_MESSAGES],
 });
 
-// === FALLBACK-DATEN (falls GitHub / SchaleDB kurz nicht erreichbar ist) ===
+// === FALLBACK-DATEN (falls SchaleDB / GitHub kurz nicht erreichbar ist) ===
 let STUDENT_POOL = [
   { id: 10000, name: "Hina", rarity: "★★★", school: "Gehenna", squadType: "Main", bulletType: "Explosive", armorType: "Heavy" },
   { id: 10001, name: "Shiroko", rarity: "★★★", school: "Abydos", squadType: "Main", bulletType: "Explosive", armorType: "Light" },
@@ -29,23 +29,33 @@ let QUOTES = [
 // === EXTERNE DATEN LADEN ===
 async function loadStudentsFromSchaleDB() {
   try {
-    const res = await fetch(
-      "https://raw.githubusercontent.com/SchaleDB/SchaleDB/main/data/en/students.json"
-    );
-    const data = await res.json();
+    const res = await fetch("https://schaledb.com/data/en/students.json");
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    }
 
-    const list = Array.isArray(data) ? data : Object.values(data);
-    const mapped = list
-      .filter((s) => s && s.Name && s.StarGrade && s.Id)
-      .map((s) => ({
-        id: s.Id,
-        name: s.Name,
-        rarity: "★".repeat(s.StarGrade),
-        school: s.School || "Unknown",
-        squadType: s.SquadType || "Unknown",
-        bulletType: s.BulletType || "Unknown",
-        armorType: s.ArmorType || "Unknown",
-      }));
+    const data = await res.json();
+    const entries = Array.isArray(data)
+      ? data.map((s, idx) => [String(s?.Id ?? idx), s])
+      : Object.entries(data || {});
+
+    const mapped = entries
+      .map(([key, s]) => {
+        if (!s || !s.Name || !s.StarGrade) return null;
+        const id = s.Id ?? Number(key);
+        if (!id) return null;
+
+        return {
+          id,
+          name: s.Name,
+          rarity: "★".repeat(s.StarGrade),
+          school: s.School || "Unknown",
+          squadType: s.SquadType || "Unknown",
+          bulletType: s.BulletType || "Unknown",
+          armorType: s.ArmorType || "Unknown",
+        };
+      })
+      .filter(Boolean);
 
     if (mapped.length > 0) {
       STUDENT_POOL = mapped;
@@ -61,8 +71,11 @@ async function loadQuotesFromGitHub() {
     const res = await fetch(
       "https://raw.githubusercontent.com/NNDsb/Test/main/quotes.json"
     );
-    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} ${res.statusText}`);
+    }
 
+    const data = await res.json();
     if (Array.isArray(data) && data.length > 0) {
       QUOTES = data;
       console.log(`✅ Loaded ${QUOTES.length} quotes from GitHub`);
@@ -80,8 +93,11 @@ async function sendGitHubImages(interaction, query) {
 
   try {
     const response = await fetch(apiUrl);
-    const files = await response.json();
+    if (!response.ok) {
+      return interaction.editReply(`❌ GitHub API error (${response.status}).`);
+    }
 
+    const files = await response.json();
     if (!Array.isArray(files)) {
       return interaction.editReply("❌ Could not fetch file list from GitHub.");
     }
@@ -232,8 +248,8 @@ client.on("interactionCreate", async (interaction) => {
     }
 
     const student = matches[0];
-    const portraitUrl = `https://raw.githubusercontent.com/SchaleDB/SchaleDB/main/images/student/portrait/${student.id}.webp`;
-    const iconUrl = `https://raw.githubusercontent.com/SchaleDB/SchaleDB/main/images/student/collection/${student.id}.webp`;
+    const portraitUrl = `https://schaledb.com/images/student/portrait/${student.id}.webp`;
+    const iconUrl = `https://schaledb.com/images/student/collection/${student.id}.webp`;
 
     const otherMatches =
       matches.length > 1
