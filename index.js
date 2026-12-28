@@ -237,7 +237,24 @@ client.on("interactionCreate", async (interaction) => {
     const query = (options.getString("name") || "").trim().toLowerCase();
 
     const matches = query
-      ? STUDENT_POOL.filter((s) => s.name.toLowerCase().includes(query))
+      ? STUDENT_POOL.filter((s) => s.name.toLowerCase().includes(query)).sort((a, b) => {
+          const aName = a.name.toLowerCase();
+          const bName = b.name.toLowerCase();
+
+          // 1. Exakter Treffer immer zuerst (z. B. "rio" -> "Rio", "rio (armed)" -> "Rio (Armed)")
+          const aExact = aName === query ? 1 : 0;
+          const bExact = bName === query ? 1 : 0;
+          if (aExact !== bExact) return bExact - aExact;
+
+          // 2. Baseform ohne Klammern vor Alts wie (Armed), (Swimsuit), etc.
+          const aIsAlt = aName.includes("(") ? 1 : 0;
+          const bIsAlt = bName.includes("(") ? 1 : 0;
+          if (aIsAlt !== bIsAlt) return aIsAlt - bIsAlt;
+
+          // 3. Kürzerer Name zuerst, sonst alphabetisch
+          if (aName.length !== bName.length) return aName.length - bName.length;
+          return aName.localeCompare(bName);
+        })
       : [STUDENT_POOL[Math.floor(Math.random() * STUDENT_POOL.length)]];
 
     if (matches.length === 0) {
