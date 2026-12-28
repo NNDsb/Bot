@@ -1,4 +1,4 @@
-const { Client, Intents, Permissions } = require("discord.js");
+const { Client, Intents, Permissions, MessageAttachment } = require("discord.js");
 const express = require("express");
 const fetch = require("node-fetch");
 
@@ -10,111 +10,8 @@ const client = new Client({
   intents: [Intents.FLAGS.GUILDS, Intents.FLAGS.GUILD_MESSAGES],
 });
 
-// === FALLBACK-DATEN (falls GitHub / SchaleDB kurz nicht erreichbar ist) ===
-let STUDENT_POOL = [
-  { name: "Hina", rarity: "★★★", school: "Gehenna" },
-  { name: "Shiroko", rarity: "★★★", school: "Abydos" },
-  { name: "Yuuka", rarity: "★★", school: "Millennium" },
-  { name: "Hasumi", rarity: "★★", school: "Trinity" },
-  { name: "Serika", rarity: "★", school: "Abydos" },
-];
-
-let QUOTES = [
-  { student: "Shiroko", text: "Nn... let's go rob a bank, Sensei." },
-  { student: "Hina", text: "Everything is so exhausting... but I'll handle it because you're here." },
-  { student: "Aru", text: "A true outlaw always makes an entrance! ...Wait, I forgot my wallet." },
-  { student: "Yuuka", text: "Sensei! Your spending on receipts this month is completely out of control!" },
-];
-
-// === EXTERNE DATEN LADEN ===
-async function loadStudentsFromSchaleDB() {
-  try {
-    const res = await fetch(
-      "https://raw.githubusercontent.com/SchaleDB/SchaleDB/main/data/en/students.json"
-    );
-    const data = await res.json();
-
-    const list = Array.isArray(data) ? data : Object.values(data);
-    const mapped = list
-      .filter((s) => s && s.Name && s.StarGrade)
-      .map((s) => ({
-        name: s.Name,
-        rarity: "★".repeat(s.StarGrade),
-        school: s.School || "Unknown",
-      }));
-
-    if (mapped.length > 0) {
-      STUDENT_POOL = mapped;
-      console.log(`✅ Loaded ${STUDENT_POOL.length} students from SchaleDB`);
-    }
-  } catch (err) {
-    console.error("⚠️ Could not load SchaleDB students, using fallback:", err);
-  }
-}
-
-async function loadQuotesFromGitHub() {
-  try {
-    const res = await fetch(
-      "https://raw.githubusercontent.com/NNDsb/Test/main/quotes.json"
-    );
-    const data = await res.json();
-
-    if (Array.isArray(data) && data.length > 0) {
-      QUOTES = data;
-      console.log(`✅ Loaded ${QUOTES.length} quotes from GitHub`);
-    }
-  } catch (err) {
-    console.error("⚠️ Could not load quotes.json, using fallback:", err);
-  }
-}
-
-// === HILFSFUNKTION FÜR GITHUB-BILDERSUCHE ===
-async function sendGitHubImages(interaction, query) {
-  const repoOwner = "NNDsb";
-  const repoName = "Test";
-  const apiUrl = `https://api.github.com/repos/${repoOwner}/${repoName}/contents`;
-
-  try {
-    const response = await fetch(apiUrl);
-    const files = await response.json();
-
-    if (!Array.isArray(files)) {
-      return interaction.editReply("❌ Could not fetch file list from GitHub.");
-    }
-
-    const search = query.toLowerCase();
-    const imageFiles = files.filter(
-      (file) =>
-        file.type === "file" &&
-        file.name.toLowerCase().includes(search) &&
-        /\.(png|jpe?g|gif)$/i.test(file.name)
-    );
-
-    if (imageFiles.length === 0) {
-      return interaction.editReply(`⚠️ No images found with \`${query}\` in the name.`);
-    }
-
-    await interaction.editReply(
-      `✅ Found **${imageFiles.length}** image(s) for \`${query}\`. Sending now...`
-    );
-
-    for (const file of imageFiles) {
-      const imageUrl = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/main/${file.name}`;
-      await interaction.channel.send({ files: [imageUrl] });
-    }
-
-    await interaction.channel.send("✅ All matching images have been sent!");
-  } catch (err) {
-    console.error("GitHub fetch error:", err);
-    interaction.editReply("❌ Failed to fetch or send images from GitHub.");
-  }
-}
-
 client.once("ready", async () => {
   console.log(`✅ Logged in as ${client.user.tag}`);
-
-  await loadStudentsFromSchaleDB();
-  await loadQuotesFromGitHub();
 
   const guild = client.guilds.cache.first();
   if (!guild) return console.log("⚠️ Bot is not in any guilds!");
@@ -136,34 +33,6 @@ client.once("ready", async () => {
     {
       name: "chibimages",
       description: "Send all images from the GitHub repo that have 'chib' in their name",
-    },
-    {
-      name: "student",
-      description: "Search and send student images from the GitHub repo",
-      options: [
-        {
-          name: "name",
-          type: "STRING",
-          description: "Filter by name/keyword (e.g. hina, shiroko, chib)",
-          required: false,
-        },
-      ],
-    },
-    {
-      name: "pull",
-      description: "Simulate a Blue Archive 10-pull recruitment",
-    },
-    {
-      name: "quote",
-      description: "Get a random Blue Archive student quote",
-      options: [
-        {
-          name: "student",
-          type: "STRING",
-          description: "Optional: filter quote by student name",
-          required: false,
-        },
-      ],
     },
   ]);
 
@@ -208,99 +77,60 @@ client.on("interactionCreate", async (interaction) => {
 
   // === /chibimages command ===
   if (commandName === "chibimages") {
-    await interaction.deferReply();
-    await sendGitHubImages(interaction, "chib");
-  }
+    await interaction.reply("🔍 Searching for images with 'chib' in their name...");
 
-  // === /student gallery command ===
-  if (commandName === "student") {
-    const query = options.getString("name") || "chib";
-    await interaction.deferReply();
-    await sendGitHubImages(interaction, query);
-  }
+    try {
+      const repoOwner = "NNDsb";
+      const repoName = "Test";
+      const apiUrl = `https://api.github.com/repos/${repoOwner}/${repoName}/contents`;
 
-  // === /pull gacha command ===
-  if (commandName === "pull") {
-    const results = [];
-    let hasThreeStar = false;
+      // Fetch the file list from the GitHub repo
+      const response = await fetch(apiUrl);
+      const files = await response.json();
 
-    for (let i = 0; i < 10; i++) {
-      const roll = Math.random();
-      let rarity;
-
-      if (roll < 0.03) {
-        rarity = "★★★";
-        hasThreeStar = true;
-      } else if (roll < 0.215 || i === 9) {
-        rarity = "★★";
-      } else {
-        rarity = "★";
+      if (!Array.isArray(files)) {
+        return interaction.editReply("❌ Could not fetch file list from GitHub.");
       }
 
-      let candidates = STUDENT_POOL.filter((s) => s.rarity === rarity);
-      if (candidates.length === 0) candidates = STUDENT_POOL;
-
-      const pick = candidates[Math.floor(Math.random() * candidates.length)];
-      const badge = rarity === "★★★" ? "🟪" : rarity === "★★" ? "🟨" : "🟦";
-
-      results.push(`${badge} \`${pick.rarity}\` **${pick.name}** *(${pick.school})*`);
-    }
-
-    const embed = {
-      color: hasThreeStar ? 0xd946ef : 0x3b82f6,
-      title: hasThreeStar
-        ? "✨ Recruitment Results (10x) — 3★ PULL!"
-        : "🎟️ Recruitment Results (10x)",
-      description: results.join("\n"),
-      footer: {
-        text: `Schale Recruitment Simulator • Pool: ${STUDENT_POOL.length} students`,
-      },
-    };
-
-    return interaction.reply({ embeds: [embed] });
-  }
-
-  // === /quote command ===
-  if (commandName === "quote") {
-    const filterName = options.getString("student");
-    let pool = QUOTES;
-
-    if (filterName) {
-      pool = QUOTES.filter((q) =>
-        q.student.toLowerCase().includes(filterName.toLowerCase())
+      // Filter files with "chib" in their name and image extensions
+      const imageFiles = files.filter(
+        (file) =>
+          file.type === "file" &&
+          file.name.toLowerCase().includes("chib") &&
+          (file.name.endsWith(".png") ||
+            file.name.endsWith(".jpg") ||
+            file.name.endsWith(".jpeg") ||
+            file.name.endsWith(".gif"))
       );
-      if (pool.length === 0) {
-        return interaction.reply({
-          content: `⚠️ No quote found for **${filterName}**.`,
-          ephemeral: true,
-        });
+
+      if (imageFiles.length === 0) {
+        return interaction.editReply("⚠️ No images found with 'chib' in the name.");
       }
+
+      await interaction.editReply(`✅ Found ${imageFiles.length} image(s). Sending now...`);
+
+      for (const file of imageFiles) {
+        const imageUrl = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/main/${file.name}`;
+        await channel.send({ files: [imageUrl] });
+      }
+
+      await channel.send("✅ All matching images have been sent!");
+    } catch (err) {
+      console.error("GitHub fetch error:", err);
+      interaction.editReply("❌ Failed to fetch or send images from GitHub.");
     }
-
-    const pick = pool[Math.floor(Math.random() * pool.length)];
-
-    return interaction.reply({
-      embeds: [
-        {
-          color: 0x3b82f6,
-          title: `💬 ${pick.student}`,
-          description: `*"${pick.text}"*`,
-          footer: { text: `Schale Archive • ${QUOTES.length} Quotes loaded` },
-        },
-      ],
-    });
   }
 });
-
 client.on("messageCreate", async (message) => {
-  if (message.author.bot) return;
+  if (message.author.bot) return; // Ignoriere Bots
 
   const content = message.content.toLowerCase().trim();
 
   // === INCEST COMMAND ===
+  // Erlaubt: "w incest @user" oder "owo incest @user"
   if (
-    content.startsWith("w incest") ||
-    content.startsWith("owo incest")
+    content.toLowerCase().startsWith("w incest") ||
+    content.toLowerCase().startsWith("owo incest")
   ) {
     const mentionedUser = message.mentions.users.first();
 
@@ -308,6 +138,7 @@ client.on("messageCreate", async (message) => {
       return message.reply("⚠️ Please mention someone! Example: `w incest @Username`");
     }
 
+    // 🎞️ Liste zufälliger GIFs (du kannst hier beliebig eigene hinzufügen)
     const gifs = [
       "https://c.tenor.com/LHZoG2CfdGoAAAAC/tenor.gif",
       "https://c.tenor.com/laGDYo_6xW0AAAAd/tenor.gif",
@@ -316,17 +147,26 @@ client.on("messageCreate", async (message) => {
       "https://c.tenor.com/g5bTQsrpC5kAAAAC/tenor.gif",
     ];
 
+    // 🎲 Zufälliges GIF auswählen
     const randomGif = gifs[Math.floor(Math.random() * gifs.length)];
 
+    // 💌 Embed erstellen
     const embed = {
-      color: 0xffa5d8,
+      color: 0xffa5d8, // sanftes Rosa/Lila (OwO-Style)
       description: `💞 **${message.author}** does things to **${mentionedUser}**...`,
-      image: { url: randomGif },
-      footer: { text: "Powered by Cunny Bot" },
+      image: {
+        url: randomGif,
+      },
+      footer: {
+        text: "Powered by Cunny Bot",
+      },
     };
 
     return message.channel.send({ embeds: [embed] });
   }
+});
+client.on("messageCreate", async (message) => {
+  if (message.author.bot) return;
 });
 
 client.login(process.env["token"]);
