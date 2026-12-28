@@ -12,11 +12,11 @@ const client = new Client({
 
 // === FALLBACK-DATEN (falls GitHub / SchaleDB kurz nicht erreichbar ist) ===
 let STUDENT_POOL = [
-  { name: "Hina", rarity: "★★★", school: "Gehenna" },
-  { name: "Shiroko", rarity: "★★★", school: "Abydos" },
-  { name: "Yuuka", rarity: "★★", school: "Millennium" },
-  { name: "Hasumi", rarity: "★★", school: "Trinity" },
-  { name: "Serika", rarity: "★", school: "Abydos" },
+  { id: 10000, name: "Hina", rarity: "★★★", school: "Gehenna", squadType: "Main", bulletType: "Explosive", armorType: "Heavy" },
+  { id: 10001, name: "Shiroko", rarity: "★★★", school: "Abydos", squadType: "Main", bulletType: "Explosive", armorType: "Light" },
+  { id: 10002, name: "Yuuka", rarity: "★★", school: "Millennium", squadType: "Main", bulletType: "Explosive", armorType: "Heavy" },
+  { id: 10003, name: "Hasumi", rarity: "★★", school: "Trinity", squadType: "Main", bulletType: "Piercing", armorType: "Light" },
+  { id: 10004, name: "Serika", rarity: "★", school: "Abydos", squadType: "Main", bulletType: "Explosive", armorType: "Light" },
 ];
 
 let QUOTES = [
@@ -36,11 +36,15 @@ async function loadStudentsFromSchaleDB() {
 
     const list = Array.isArray(data) ? data : Object.values(data);
     const mapped = list
-      .filter((s) => s && s.Name && s.StarGrade)
+      .filter((s) => s && s.Name && s.StarGrade && s.Id)
       .map((s) => ({
+        id: s.Id,
         name: s.Name,
         rarity: "★".repeat(s.StarGrade),
         school: s.School || "Unknown",
+        squadType: s.SquadType || "Unknown",
+        bulletType: s.BulletType || "Unknown",
+        armorType: s.ArmorType || "Unknown",
       }));
 
     if (mapped.length > 0) {
@@ -139,12 +143,12 @@ client.once("ready", async () => {
     },
     {
       name: "student",
-      description: "Search and send student images from the GitHub repo",
+      description: "Search a Blue Archive student from SchaleDB",
       options: [
         {
           name: "name",
           type: "STRING",
-          description: "Filter by name/keyword (e.g. hina, shiroko, chib)",
+          description: "Filter by student name (leave empty for random)",
           required: false,
         },
       ],
@@ -212,11 +216,61 @@ client.on("interactionCreate", async (interaction) => {
     await sendGitHubImages(interaction, "chib");
   }
 
-  // === /student gallery command ===
+  // === /student gallery command (SchaleDB) ===
   if (commandName === "student") {
-    const query = options.getString("name") || "chib";
-    await interaction.deferReply();
-    await sendGitHubImages(interaction, query);
+    const query = (options.getString("name") || "").trim().toLowerCase();
+
+    const matches = query
+      ? STUDENT_POOL.filter((s) => s.name.toLowerCase().includes(query))
+      : [STUDENT_POOL[Math.floor(Math.random() * STUDENT_POOL.length)]];
+
+    if (matches.length === 0) {
+      return interaction.reply({
+        content: `⚠️ No student found in SchaleDB for **${query}**.`,
+        ephemeral: true,
+      });
+    }
+
+    const student = matches[0];
+    const portraitUrl = `https://raw.githubusercontent.com/SchaleDB/SchaleDB/main/images/student/portrait/${student.id}.webp`;
+    const iconUrl = `https://raw.githubusercontent.com/SchaleDB/SchaleDB/main/images/student/collection/${student.id}.webp`;
+
+    const otherMatches =
+      matches.length > 1
+        ? matches
+            .slice(1, 6)
+            .map((s) => `• ${s.name} (${s.rarity})`)
+            .join("\n")
+        : null;
+
+    const embed = {
+      color: 0x3b82f6,
+      title: `${student.rarity} ${student.name}`,
+      thumbnail: { url: iconUrl },
+      image: { url: portraitUrl },
+      fields: [
+        { name: "School", value: student.school, inline: true },
+        { name: "Squad", value: student.squadType, inline: true },
+        {
+          name: "Attack / Armor",
+          value: `${student.bulletType} / ${student.armorType}`,
+          inline: true,
+        },
+      ],
+      footer: {
+        text: `SchaleDB • ID: ${student.id}`,
+      },
+    };
+
+    if (otherMatches) {
+      embed.fields.push({
+        name: `Other matches (${matches.length - 1})`,
+        value: otherMatches,
+        inline: false,
+      });
+    }
+
+    return interaction.reply({ embeds: [embed] });
   }
 
   // === /pull gacha command ===
